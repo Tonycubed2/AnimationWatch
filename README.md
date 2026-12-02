@@ -190,3 +190,11 @@ New in the F1 menu (Animation Watch > Settings): "Playing now", a live list of e
 on your character right now (third and first person), each with the mod / submod it comes from and how
 long it has been playing. No on-screen messages needed. The old "Last animation" line is now
 "Last started": it shows the last animation that started, which may already have stopped.
+
+2.0.1
+-----
+Fix: the F1 settings went back on every time the game started (the save used a path relative to the
+game folder and could fail without notice). F1 choices are now saved in
+Documents\My Games\Skyrim Special Edition\SKSE\AnimationWatch\AnimationWatch.ini.
+New: SKSE\Plugins\AnimationWatch.ini holds the defaults (bShowOnScreen=0 turns the on-screen messages off
+from the start). Your F1 choices win over it.

@@ -1,4 +1,6 @@
-// AnimationWatch 2.0.0
+// AnimationWatch 2.0.1
+// 2.0.1: F1 settings are kept between game launches (saved in Documents\My Games\...\SKSE\AnimationWatch\AnimationWatch.ini);
+//        shipped Data\SKSE\Plugins\AnimationWatch.ini holds the defaults.
 // 2.0.0: F1 menu "Playing now" list: every animation playing on the player right now, live, with its mod.
 // 1.9.3: the animation player and viewing room work on every game version (SE 1.5.97, AE 1.6.x and 1.7.x), not only 1.6.1170.
 // 1.9.2: Animation Dolls: new "Kill moves" tile (paired animations); attacks done while running, sprinting, walking or
@@ -62,7 +64,7 @@
 #include "FreeCam.h"
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 2, 0, 0, 0 },
+	.Version = REL::Version{ 2, 0, 1, 0 },
 	.Name = "AnimationWatch"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -70,30 +72,74 @@ SKSEPluginInfo(
 
 namespace
 {
-	constexpr auto kIniPath = "Data\\SKSE\\Plugins\\AnimationWatch.ini";
-
 	std::atomic<bool> g_showOnScreen{ true };
 	std::atomic<bool> g_logToFile{ true };
 	std::atomic<bool> g_showWarnings{ true };
 	std::atomic<std::uint32_t> g_flipFlops{ 0 };
 
 	// ---------------------------------------------------------------- settings
+	// 2.0.1: settings were read and written with the relative path Data\SKSE\Plugins\AnimationWatch.ini and the
+	// write result was never checked. When that folder is not writable (Steam under Program Files) or the game runs
+	// from another working folder, every F1 change was lost and each launch read the defaults again (on screen = on).
+	// Now:
+	//   defaults: <game folder>\Data\SKSE\Plugins\AnimationWatch.ini   (shipped, players can edit it; read only)
+	//   your F1 choices: Documents\My Games\Skyrim Special Edition\SKSE\AnimationWatch\AnimationWatch.ini
+	// The F1 choices win over the defaults. Both are full paths, so the working folder no longer matters.
+	std::filesystem::path DefaultsPath()
+	{
+		wchar_t exe[MAX_PATH]{};
+		GetModuleFileNameW(nullptr, exe, MAX_PATH);
+		return std::filesystem::path(exe).parent_path() / L"Data" / L"SKSE" / L"Plugins" / L"AnimationWatch.ini";
+	}
+
+	std::filesystem::path UserSettingsPath()
+	{
+		auto dir = SKSE::log::log_directory();
+		if (!dir) {
+			return {};
+		}
+		*dir /= L"AnimationWatch";
+		std::error_code ec;
+		std::filesystem::create_directories(*dir, ec);
+		return *dir / L"AnimationWatch.ini";
+	}
+
+	bool ReadBool(const wchar_t* a_key, bool a_default)
+	{
+		bool value = a_default;
+		for (const auto& file : { DefaultsPath(), UserSettingsPath() }) {
+			if (file.empty()) {
+				continue;
+			}
+			wchar_t buf[16]{};
+			GetPrivateProfileStringW(L"General", a_key, value ? L"1" : L"0", buf, 16, file.c_str());
+			value = buf[0] != L'0';
+		}
+		return value;
+	}
+
 	void LoadSettings()
 	{
-		char buf[16]{};
-		GetPrivateProfileStringA("General", "bShowOnScreen", "1", buf, sizeof(buf), kIniPath);
-		g_showOnScreen = buf[0] != '0';
-		GetPrivateProfileStringA("General", "bLogToFile", "1", buf, sizeof(buf), kIniPath);
-		g_logToFile = buf[0] != '0';
-		GetPrivateProfileStringA("General", "bShowWarningsOnScreen", "1", buf, sizeof(buf), kIniPath);
-		g_showWarnings = buf[0] != '0';
+		g_showOnScreen = ReadBool(L"bShowOnScreen", true);
+		g_logToFile = ReadBool(L"bLogToFile", true);
+		g_showWarnings = ReadBool(L"bShowWarningsOnScreen", true);
+		logger::info("Settings: on screen {}, log file {}, warnings {} (your F1 choices: {})", g_showOnScreen.load(), g_logToFile.load(),
+			g_showWarnings.load(), UserSettingsPath().string());
 	}
 
 	void SaveSettings()
 	{
-		WritePrivateProfileStringA("General", "bShowOnScreen", g_showOnScreen ? "1" : "0", kIniPath);
-		WritePrivateProfileStringA("General", "bLogToFile", g_logToFile ? "1" : "0", kIniPath);
-		WritePrivateProfileStringA("General", "bShowWarningsOnScreen", g_showWarnings ? "1" : "0", kIniPath);
+		const auto file = UserSettingsPath();
+		if (file.empty()) {
+			logger::warn("Settings not saved: no Documents\\My Games folder");
+			return;
+		}
+		const bool ok = WritePrivateProfileStringW(L"General", L"bShowOnScreen", g_showOnScreen ? L"1" : L"0", file.c_str()) &&
+		                WritePrivateProfileStringW(L"General", L"bLogToFile", g_logToFile ? L"1" : L"0", file.c_str()) &&
+		                WritePrivateProfileStringW(L"General", L"bShowWarningsOnScreen", g_showWarnings ? L"1" : L"0", file.c_str());
+		if (!ok) {
+			logger::warn("Settings not saved to {} (Windows error {})", file.string(), GetLastError());
+		}
 	}
 
 	// ---------------------------------------------------------------- session log
@@ -122,7 +168,7 @@ namespace
 		const auto name = std::format("Session_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.log", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
 		g_file.open(*dir / name, std::ios::out | std::ios::trunc);
 		if (g_file) {
-			g_file << "AnimationWatch 2.0.0 - animations started on the player (after OAR/DAR replacement)\n";
+			g_file << "AnimationWatch 2.0.1 - animations started on the player (after OAR/DAR replacement)\n";
 			g_file << "time | graph | event | clip (behavior node) | animation file\n";
 			g_file.flush();
 			logger::info("Session log: {}", (*dir / name).string());
@@ -746,7 +792,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	if (auto log = spdlog::default_logger()) {
 		log->flush_on(spdlog::level::trace);  // 1.8.8: every line is on disk at once, no need to quit the game for the log
 	}
-	logger::info("AnimationWatch 2.0.0 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("AnimationWatch 2.0.1 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	OpenSessionFile();
 	Clone::InstallSerialization();

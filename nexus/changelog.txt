@@ -1,0 +1,3 @@
+Fix: the F1 settings (on-screen animation messages, session log, flip-flop warnings) went back on every time the game started. The mod saved them with a path relative to the game folder and never checked the save worked, so when that folder can't be written to (for example Steam under Program Files) or the game starts from another working folder, every change was lost.
+Your F1 choices are now saved in Documents\My Games\Skyrim Special Edition\SKSE\AnimationWatch\AnimationWatch.ini and kept between launches.
+New: Data\SKSE\Plugins\AnimationWatch.ini holds the defaults (1 = on, 0 = off). Set bShowOnScreen=0 there to have the on-screen messages off from the start. Your F1 choices win over this file.

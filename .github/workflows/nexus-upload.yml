@@ -1,6 +1,8 @@
 name: Upload to Nexus Mods
 
-# Manual release: Actions tab -> "Upload to Nexus Mods" -> Run workflow.
+# Runs by itself when a push to main changes VERSION or a zip in dist/: it uploads
+# dist/AnimationWatch-<VERSION>.zip with the text of nexus/changelog.txt, once per version
+# (skipped when release v<VERSION> already exists). Manual run (Actions tab -> Run workflow) still works.
 # Nothing is built here. The zip is the one Tony built on his PC, committed as
 # dist/AnimationWatch-<version>.zip. This workflow:
 #   1. checks the zip holds the DLL and the GPL text,
@@ -13,6 +15,9 @@ name: Upload to Nexus Mods
 #   variable NEXUSMODS_MOD_ID   - optional; "Unique Mod ID" (same dialog), default 7318624472044
 
 on:
+  push:
+    branches: [main]
+    paths: [VERSION, "dist/**"]
   workflow_dispatch:
     inputs:
       version:
@@ -55,9 +60,32 @@ jobs:
         with:
           ref: main
 
-      - name: Make sure the zip is there and complete
+      - name: Version and changelog
+        id: v
         env:
-          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_LOG: ${{ inputs.changelog }}
+        run: |
+          version="$IN_VERSION"
+          if [ -z "$version" ]; then version=$(tr -d ' \r\n' < VERSION); fi
+          if [ -z "$version" ]; then echo "::error::No version (VERSION file is empty)"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          skip=false
+          if [ "${{ github.event_name }}" = "push" ] && gh release view "v$version" > /dev/null 2>&1; then
+            echo "Release v$version already exists: this version was uploaded before, nothing to do"; skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          {
+            echo "text<<CHANGELOG_EOF"
+            if [ -n "$IN_LOG" ]; then printf '%s\n' "$IN_LOG" | sed 's/ | /\n/g'; elif [ -f nexus/changelog.txt ]; then tr -d '\r' < nexus/changelog.txt; fi
+            echo "CHANGELOG_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Make sure the zip is there and complete
+        if: steps.v.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
           zip="dist/AnimationWatch-$VERSION.zip"
           if [ ! -f "$zip" ]; then echo "::error::$zip is not in the repository"; exit 1; fi
@@ -67,22 +95,12 @@ jobs:
           done
           cp "$zip" AnimationWatch.zip
 
-      - name: Format changelog
-        id: log
-        env:
-          TEXT: ${{ inputs.changelog }}
-        run: |
-          {
-            echo "text<<CHANGELOG_EOF"
-            printf '%s\n' "$TEXT" | sed 's/ | /\n/g'
-            echo "CHANGELOG_EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Create the GitHub release (source tag for the GPL notice)
+        if: steps.v.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-          NOTES: ${{ steps.log.outputs.text }}
+          VERSION: ${{ steps.v.outputs.version }}
+          NOTES: ${{ steps.v.outputs.text }}
           PRE: ${{ inputs.prerelease }}
         run: |
           tag="v$VERSION"
@@ -96,13 +114,14 @@ jobs:
           fi
 
       - name: Upload to Nexus Mods
+        if: steps.v.outputs.skip != 'true'
         uses: Nexus-Mods/upload-action@main
         with:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
           file_id: ${{ vars.NEXUSMODS_FILE_ID || '8413968' }}
           filename: AnimationWatch.zip
-          display_name: ${{ inputs.display_name }}
-          version: ${{ inputs.version }}
+          display_name: ${{ inputs.display_name || 'AnimationWatch' }}
+          version: ${{ steps.v.outputs.version }}
           mod_id: ${{ vars.NEXUSMODS_MOD_ID || '7318624472044' }}
-          changelog: ${{ steps.log.outputs.text }}
+          changelog: ${{ steps.v.outputs.text }}
           update_mod_version: true
