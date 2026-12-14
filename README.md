@@ -209,3 +209,10 @@ AnimationWatch is free software: you can redistribute it and/or modify it under 
 It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details: `LICENSE` in this repository, or https://www.gnu.org/licenses/gpl-3.0.html.
 
 It is built with CommonLibSSE NG, which is licensed under GPL-3.0-or-later WITH the Modding Exception AND the GPL-3.0 Linking Exception (with Corresponding Source), so the plugin is distributed under GPL-3.0. Its complete source code is this repository: https://github.com/Tonycubed2/AnimationWatch
+
+3
+-----
+New: "Apply all" and "Undo all" buttons in F1 > Animation Watch > Settings > Fixes, so every suggested
+flip-flop fix can be applied with one press. Restart the game afterwards.
+Fix: pressing Apply on a fix that was already applied added the AnimationWatch line to user.json twice.
+Version numbers are whole numbers from now on.

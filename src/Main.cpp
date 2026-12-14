@@ -1,4 +1,5 @@
-// AnimationWatch 2.0.1
+// AnimationWatch 3
+// 3: F1 > Fixes has "Apply all" and "Undo all"; Apply on a fix that is already applied no longer adds it twice.
 // 2.0.1: F1 settings are kept between game launches (saved in Documents\My Games\...\SKSE\AnimationWatch\AnimationWatch.ini);
 //        shipped Data\SKSE\Plugins\AnimationWatch.ini holds the defaults.
 // 2.0.0: F1 menu "Playing now" list: every animation playing on the player right now, live, with its mod.
@@ -64,7 +65,7 @@
 #include "FreeCam.h"
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 2, 0, 1, 0 },
+	.Version = REL::Version{ 3, 0, 0, 0 },
 	.Name = "AnimationWatch"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -168,7 +169,7 @@ namespace
 		const auto name = std::format("Session_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.log", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
 		g_file.open(*dir / name, std::ios::out | std::ios::trunc);
 		if (g_file) {
-			g_file << "AnimationWatch 2.0.1 - animations started on the player (after OAR/DAR replacement)\n";
+			g_file << "AnimationWatch 3 - animations started on the player (after OAR/DAR replacement)\n";
 			g_file << "time | graph | event | clip (behavior node) | animation file\n";
 			g_file.flush();
 			logger::info("Session log: {}", (*dir / name).string());
@@ -342,6 +343,9 @@ namespace
 	std::string ApplyInterruptibleFix(const std::string& a_dir)
 	{
 		const std::filesystem::path dir(a_dir);
+		if (IsOurFix(dir)) {  // 3: pressing Apply twice used to add the AnimationWatch line to user.json a second time
+			return "already applied";
+		}
 		const auto user = dir / "user.json";
 		const auto text = ActiveSettings(dir);
 		if (text.empty()) {
@@ -740,6 +744,27 @@ namespace
 		std::scoped_lock l{ g_fixLock };
 		if (g_fixes.empty()) {
 			ImGuiMCP::TextUnformatted("  none suggested this session");
+		} else {
+			// 3: one button for all of them (asked for on Nexus: CLAMBER, Snow Motion etc. suggest many fixes at once)
+			const auto waiting = std::ranges::count_if(g_fixes, [](const FixSuggestion& f) { return f.status.rfind("applied", 0) != 0 && f.status != "already applied"; });  // from the status, no file reads every frame
+			if (ImGuiMCP::Button(std::format("Apply all ({} not applied yet)", waiting).c_str())) {
+				int done = 0;
+				for (auto& f : g_fixes) {
+					if (!IsOurFix(f.dir)) {
+						f.status = ApplyInterruptibleFix(f.dir);
+						++done;
+					}
+				}
+				WriteLine(std::format("{} | - | APPLY ALL | {} fixes applied", WallClock(), done));
+			}
+			ImGuiMCP::SameLine();
+			if (ImGuiMCP::Button("Undo all")) {
+				for (auto& f : g_fixes) {
+					if (IsOurFix(f.dir)) {
+						f.status = UndoInterruptibleFix(f.dir);
+					}
+				}
+			}
 		}
 		for (int i = 0; i < static_cast<int>(g_fixes.size()); ++i) {
 			auto& f = g_fixes[i];
@@ -792,7 +817,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	if (auto log = spdlog::default_logger()) {
 		log->flush_on(spdlog::level::trace);  // 1.8.8: every line is on disk at once, no need to quit the game for the log
 	}
-	logger::info("AnimationWatch 2.0.1 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("AnimationWatch 3 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	OpenSessionFile();
 	Clone::InstallSerialization();
